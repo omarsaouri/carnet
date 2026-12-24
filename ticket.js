@@ -29,7 +29,12 @@ const FICHIER = /^tickets\/T-(\d{4,})(?:-[^/]*)?\.md$/;
 export const estTicket = (chemin) => FICHIER.test(chemin);
 const numero = (chemin) => Number(FICHIER.exec(chemin)?.[1] ?? 0);
 
-export function lireTicket(chemin, texte) {
+const uneLigne = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+
+// sans les lignes vides du début et de la fin ; le retrait de la première ligne compte
+const net = (lignes) => lignes.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+
+function decouper(texte) {
   const lignes = texte.replace(/^\uFEFF/, "").split(/\r?\n/);
   const champs = {};
   let debut = 0;
@@ -38,7 +43,12 @@ export function lireTicket(chemin, texte) {
     if (fin > 0) {
       for (const ligne of lignes.slice(1, fin)) {
         const m = /^([\w-]+):\s*(.*)$/.exec(ligne);
-        if (m) champs[m[1]] = m[2].trim();
+        if (m && !(m[1] in champs)) champs[m[1]] = m[2].trim();
+        else if (ligne.trim()) { // liste, commentaire, doublon : gardé tel quel, à sa place
+          let cle = `\0${ligne}`;
+          while (cle in champs) cle += "\0";
+          champs[cle] = ligne;
+        }
       }
       debut = fin + 1;
     }
@@ -46,16 +56,75 @@ export function lireTicket(chemin, texte) {
   const reste = lignes.slice(debut);
   const t = reste.findIndex((l) => l.startsWith("# "));
   return {
+    champs,
+    avant: t < 0 ? "" : net(reste.slice(0, t)), // un texte placé avant le titre y reste
+    titre: t < 0 ? "" : reste[t].slice(2).trim(),
+    corps: net(reste.slice(t + 1)),
+  };
+}
+
+export function lireTicket(chemin, texte) {
+  const { champs, avant, titre, corps } = decouper(texte);
+  return {
     chemin,
     numero: numero(chemin),
-    titre: t < 0 ? chemin.split("/").pop() : reste[t].slice(2).trim(),
+    titre: titre || chemin.split("/").pop(),
     etat: champs.statut ?? "",
     projet: champs.projet ?? "",
     type: champs.type ?? "",
     priorite: champs.priorite ?? "",
     ref: champs.carnet ?? "",
-    corps: (t < 0 ? reste : reste.filter((_, i) => i !== t)).join("\n").trim(),
+    avant,
+    corps,
   };
+}
+
+const assembler = ({ champs, avant, titre, corps }) => {
+  const entete = Object.entries(champs).filter(([, v]) => v !== undefined).map(([c, v]) => (c[0] === "\0" ? v : `${c}: ${v}`.trimEnd()));
+  const morceaux = [avant, titre && `# ${titre}`, corps].filter(Boolean);
+  return `${entete.length ? `---\n${entete.join("\n")}\n---\n\n` : ""}${morceaux.join("\n\n")}\n`;
+};
+
+/** Le même fichier avec d'autres valeurs. Un champ vide disparaît, un champ inconnu du carnet reste. */
+export function modifier(texte, { champs = {}, titre, corps }) {
+  const t = decouper(texte);
+  const propres = Object.fromEntries(Object.entries(champs).map(([c, v]) => [c, uneLigne(v) || undefined]));
+  return assembler({
+    champs: { ...t.champs, ...propres },
+    avant: t.avant,
+    titre: uneLigne(titre ?? t.titre),
+    corps: net((corps ?? t.corps).split(/\r\n?|\n/)),
+  });
+}
+
+/**
+ * Réunit deux modifications d'un même fichier. null si elles touchent la même chose : c'est à la personne de choisir.
+ * `garderMien` tranche ces endroits, et eux seuls, en faveur de `mien`.
+ */
+export function reunir(base, mien, sien, garderMien = false) {
+  if (sien === base || sien === mien) return mien;
+  if (mien === base) return sien;
+  const [b, m, s] = [base, mien, sien].map(decouper);
+  let conflit = false;
+  const choisir = (x, y, z) => {
+    if (y === x || y === z) return z;
+    if (z !== x) conflit = true;
+    return y;
+  };
+  const champs = {};
+  for (const c of new Set([...Object.keys(s.champs), ...Object.keys(m.champs)])) champs[c] = choisir(b.champs[c], m.champs[c], s.champs[c]);
+  const r = { champs, avant: choisir(b.avant, m.avant, s.avant), titre: choisir(b.titre, m.titre, s.titre), corps: choisir(b.corps, m.corps, s.corps) };
+  return conflit && !garderMien ? null : assembler(r);
+}
+
+export const ETATS = ["Inbox", "Clarifying", "Ready", "In progress", "Testing", "Waiting for PC", "Review", "Deploying", "Done", "Blocked", "Rolled back"];
+
+const simple = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Tous les mots cherchés sont dans le ticket, sans tenir compte des accents. */
+export function correspond(t, cherche) {
+  const texte = simple(`T-${String(t.numero).padStart(4, "0")} ${t.titre} ${t.projet} ${t.etat} ${t.corps}`);
+  return simple(cherche).split(/\s+/).filter(Boolean).every((mot) => texte.includes(mot));
 }
 
 const CONNUS = new Set(GROUPES.flatMap((g) => g.etats));
@@ -74,6 +143,23 @@ export function classer(tickets) {
   }));
 }
 
+/** Ce que le registre dit d'un projet. Lecture simple : les champs utiles au carnet, pas tout le YAML. */
+export function lireProjet(registre, nom) {
+  const lignes = registre.split(/\r?\n/);
+  const debut = lignes.findIndex((l) => new RegExp(`^ {2}${nom.replace(/[.]/g, "\\.")}:\\s*(#.*)?$`).test(l));
+  const projet = { points: [] };
+  if (debut < 0) return projet;
+  const valeur = (v) => (/^"((?:[^"\\]|\\.)*)"/.exec(v)?.[1].replace(/\\(.)/g, "$1") ?? v.replace(/\s+#.*$/, "").trim());
+  for (const l of lignes.slice(debut + 1)) {
+    if (/^ {0,2}\S/.test(l)) break;
+    const champ = /^ {4}([\w]+):\s*(.*)$/.exec(l);
+    const point = /^ {6}- (.*)$/.exec(l);
+    if (champ) projet[champ[1]] = valeur(champ[2]);
+    else if (point) projet.points.push(valeur(point[1]));
+  }
+  return projet;
+}
+
 export function lireProjets(registre) {
   const noms = [];
   let dedans = false;
@@ -85,7 +171,6 @@ export function lireProjets(registre) {
   return noms;
 }
 
-const uneLigne = (s) => (s ?? "").replace(/\s+/g, " ").trim();
 
 function sujet(titre) {
   const s = uneLigne(titre).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()

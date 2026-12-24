@@ -61,7 +61,30 @@
     </details>
     <p id="erreur-note" class="erreur" role="alert" hidden></p>
   </form>
+  <form id="outils" role="search">
+    <label for="chercher" class="invisible">Chercher dans les tickets</label>
+    <input id="chercher" type="search" placeholder="Chercher" enterkeyhint="search">
+    <label for="filtre" class="invisible">Afficher un projet</label>
+    <select id="filtre"><option value="">Tous les projets</option></select>
+  </form>
   <main id="page"></main>
+  <form id="form-edition" autocomplete="off" hidden>
+    <fieldset id="edition-champs">
+    <h2 id="edition-nom" tabindex="-1"></h2>
+    <label for="e-titre">Titre</label>
+    <input id="e-titre" aria-describedby="erreur-edition">
+    <div class="choix">
+      <label>État <select id="e-statut"></select></label>
+      <label>Projet <select id="e-projet"></select></label>
+      <label>Type <select id="e-type"></select></label>
+      <label>Priorité <select id="e-priorite"></select></label>
+    </div>
+    <label for="e-corps">Texte</label>
+    <textarea id="e-corps" rows="16"></textarea>
+    <p id="erreur-edition" class="erreur" role="alert" hidden></p>
+    <div class="actions"><button id="enregistrer">Enregistrer</button><button id="abandonner" type="button" class="discret">Annuler</button></div>
+    </fieldset>
+  </form>
   <footer><button class="changer-jeton discret">Changer le jeton</button><button id="deconnecter" class="discret">Se déconnecter de cet appareil</button></footer>
 </div>
 

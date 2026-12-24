@@ -113,6 +113,24 @@ button.discret { background: none; color: var(--crayon); font-weight: 400; paddi
 .choix select, #description { margin-top: .2rem; }
 .choix select { color: var(--encre); font-size: 1.0625rem; }
 
+#outils { display: grid; grid-template-columns: 2fr 3fr; gap: .5rem; padding-left: calc(var(--col) + .85rem); }
+#form-edition { padding: .8rem 0 0 calc(var(--col) + .85rem); }
+#edition-champs { display: grid; gap: .3rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+#form-edition h2:focus { outline: none; }
+#form-edition h2 { margin: 0; font-size: 1.0625rem; }
+#edition-champs > label { margin-top: .5rem; color: var(--crayon); font-size: .9375rem; }
+#form-edition .choix { margin: .5rem 0 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.2rem; margin: .8rem 0; }
+.texte button:not(.discret) { min-height: 2.5rem; }
+.fiche { margin: 1.2rem 0 0 calc(var(--col) + .85rem); }
+.fiche h2 { margin: 0; font-size: 1.25rem; }
+.fiche p, .fiche ul { margin: .3rem 0; }
+.fiche ul { padding-left: 1.1rem; }
+#outils select, .choix select { padding-right: .3rem; }
+.conflit > .intitule { margin: .8rem 0 0 var(--col); }
+.conflit pre { white-space: pre-wrap; }
+.en-attente { color: var(--rouge); }
+
 section { margin-top: 1.4rem; }
 section > h2, section > .pli > summary {
   margin: 0 0 .35rem calc(var(--col) + .85rem);

@@ -1,11 +1,12 @@
 // Lecture et écriture du dépôt privé par l'API GitHub.
 // Une écriture n'avance la branche que si elle n'a pas bougé depuis la lecture : rien n'est jamais écrasé.
 
-import { composer, estTicket, lireTicket, prochainNumero } from "./ticket.js";
+import { composer, estTicket, lireTicket, prochainNumero, reunir } from "./ticket.js";
 
 export class ErreurHub extends Error {
-  constructor(genre, message) {
+  constructor(genre, message, statut) {
     super(message);
+    this.statut = statut;
     this.genre = genre; // reseau, jeton, acces, limite, conflit, serveur
   }
 }
@@ -42,7 +43,7 @@ export class Hub {
     if (r.status === 403 || r.status === 404)
       throw new ErreurHub("acces", methode === "GET"
         ? "Dépôt introuvable avec ce jeton. Vérifie le nom et les accès du jeton."
-        : "Le jeton ne peut pas écrire. Il lui faut « Contents : Read and write ».");
+        : "Le jeton ne peut pas écrire. Il lui faut « Contents : Read and write ».", r.status);
     if (methode === "PATCH" && (r.status === 409 || r.status === 422)) throw new ErreurHub("conflit", "Le dépôt a changé entre-temps.");
     throw new ErreurHub("serveur", `GitHub a répondu par une erreur (${r.status}).`);
   }
@@ -68,29 +69,61 @@ export class Hub {
     return { tete, arbre, fichiers };
   }
 
-  async ecrire(etat, fichiers, message) {
+  async ecrire(etat, fichiers, message, avant = () => {}) {
     const arbre = await this.api("POST", "/git/trees", {
       base_tree: etat.arbre,
       tree: fichiers.map((f) => ({ path: f.chemin, mode: "100644", type: "blob", content: f.texte })),
     });
     const commit = await this.api("POST", "/git/commits", { message, tree: arbre.sha, parents: [etat.tete] });
+    await avant(commit.sha);
     await this.api("PATCH", `/git/refs/heads/${this.branche}`, { sha: commit.sha, force: false });
   }
 
-  /** Crée un ticket par note. Une note déjà enregistrée (réponse perdue) n'est pas créée deux fois. */
-  async envoyer(notes, connu) {
+  /** Ce commit est-il dans l'historique de la branche ? Seule façon sûre de savoir si un envoi sans réponse est arrivé. */
+  async contient(commit, tete) {
+    try {
+      return ["ahead", "identical"].includes((await this.api("GET", `/compare/${commit}...${tete}`)).status);
+    } catch (e) {
+      if (e.statut === 404) return false;
+      throw e;
+    }
+  }
+
+  /**
+   * Crée un ticket par note et applique les modifications { chemin, base, texte, tentes }.
+   * Une note déjà enregistrée (réponse perdue) n'est pas créée deux fois.
+   * `avantEcriture` reçoit le commit et les fichiers sur le point d'arriver : une réponse perdue laisse ainsi une trace,
+   * relue dans `tentes` ({ commit, envoye }) à l'essai suivant.
+   * Rend l'état, les textes écrits et les conflits ({ sien, base }, sien null si le fichier n'est plus dans le dépôt).
+   */
+  async envoyer(notes, connu, modifs = [], avantEcriture = () => {}) {
     let etat = connu;
     for (let essai = 0; ; essai++) {
       etat = await this.lire(etat);
       const presents = new Set(etat.fichiers.filter((f) => estTicket(f.chemin)).map((f) => lireTicket(f.chemin, f.texte).ref));
-      const manquantes = notes.filter((n) => !presents.has(n.ref));
-      if (!manquantes.length) return etat;
       const depart = prochainNumero(etat.fichiers.map((f) => f.chemin));
-      const crees = manquantes.map((n, i) => composer(n, depart + i));
+      const crees = notes.filter((n) => !presents.has(n.ref)).map((n, i) => composer(n, depart + i));
+      const actuels = new Map(etat.fichiers.map((f) => [f.chemin, f.texte]));
+      const ecrites = new Map(), conflits = new Map();
+      for (const m of modifs) {
+        const sien = actuels.get(m.chemin) ?? null;
+        let base = m.base;
+        for (const t of m.tentes ?? []) if (await this.contient(t.commit, etat.tete)) base = t.envoye;
+        const texte = sien === null ? null : reunir(base, m.texte, sien);
+        if (texte === null) conflits.set(m.chemin, { sien, base });
+        else ecrites.set(m.chemin, texte);
+      }
+      const changes = [...ecrites].filter(([c, t]) => actuels.get(c) !== t).map(([chemin, texte]) => ({ chemin, texte }));
+      if (!crees.length && !changes.length) return { etat, ecrites, conflits };
+      const noms = [...crees.map((c) => c.id), ...changes.map((c) => /T-\d+/.exec(c.chemin)[0])];
       try {
-        await this.ecrire(etat, crees, `Carnet : ${crees.map((c) => c.id).join(", ")}`);
+        await this.ecrire(etat, [...crees, ...changes], `Carnet : ${noms.join(", ")}`, (commit) => avantEcriture(commit, changes.map((c) => c.chemin)));
         // tête d'avant l'envoi : la prochaine lecture verra qu'elle a changé et relira tout
-        return { ...etat, fichiers: [...etat.fichiers, ...crees.map((c) => ({ chemin: c.chemin, sha: null, texte: c.texte }))] };
+        const fichiers = [
+          ...etat.fichiers.map((f) => (ecrites.has(f.chemin) && ecrites.get(f.chemin) !== f.texte ? { chemin: f.chemin, sha: null, texte: ecrites.get(f.chemin) } : f)),
+          ...crees.map((c) => ({ chemin: c.chemin, sha: null, texte: c.texte })),
+        ];
+        return { etat: { ...etat, fichiers }, ecrites, conflits };
       } catch (e) {
         if (e.genre !== "conflit" || essai === 4) throw e;
       }
