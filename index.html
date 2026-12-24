@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151b30" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Carnet">
+<title>Carnet</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/192.png">
+<link rel="apple-touch-icon" href="icones/180.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+
+<p id="demarrage">Carnet démarre… Si cette page reste affichée, l’appareil est trop ancien : il faut iOS 16 ou un navigateur récent.</p>
+
+<main id="connexion" hidden>
+  <h1>Carnet</h1>
+  <p id="installer" hidden>Ajoute d’abord Carnet à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ». Ouvre-le depuis son icône et connecte-toi là : Safari et l’icône ne partagent pas la connexion.</p>
+  <form id="form-connexion" autocomplete="off">
+    <label for="depot">Dépôt</label>
+    <input id="depot" required aria-describedby="erreur-connexion" placeholder="compte/depot" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="jeton">Jeton GitHub</label>
+    <input id="jeton" type="password" required placeholder="github_pat_…" autocomplete="off" aria-describedby="aide-jeton erreur-connexion">
+    <p id="aide-jeton" class="aide">Un jeton « fine-grained » limité à ce seul dépôt, avec « Contents : Read and write ». Il reste sur cet appareil.</p>
+    <p id="erreur-connexion" class="erreur" role="alert" hidden></p>
+    <button id="se-connecter">Se connecter</button>
+    <button id="annuler" type="button" class="discret" hidden>Garder le jeton actuel</button>
+  </form>
+  <p class="aide">Liaison avec GitHub depuis cet appareil : <strong id="liaison">vérification…</strong></p>
+</main>
+
+<div id="carnet" hidden>
+  <header>
+    <h1>Carnet</h1>
+    <button id="synchro" class="discret" aria-live="polite">Lecture…</button>
+  </header>
+  <p id="souci-jeton" hidden><button class="changer-jeton">Changer le jeton</button></p>
+  <form id="form-note" autocomplete="off">
+    <div class="saisie">
+      <label for="titre" class="invisible">Titre du nouveau ticket</label>
+      <input id="titre" placeholder="Nouveau ticket" enterkeyhint="done" aria-describedby="erreur-note">
+      <button id="ajouter">Ajouter</button>
+    </div>
+    <details id="details">
+      <summary>Préciser</summary>
+      <div class="choix">
+        <label>Projet <select id="projet"><option value="">Non précisé</option></select></label>
+        <label>Type <select id="type"><option value="">Non précisé</option><option value="bug">Bug</option><option value="feature">Nouveauté</option><option value="improvement">Amélioration</option></select></label>
+        <label>Priorité <select id="priorite"><option value="">Non précisée</option><option value="haute">Haute</option><option value="moyenne">Moyenne</option><option value="basse">Basse</option></select></label>
+      </div>
+      <label for="description">Description</label>
+      <textarea id="description" rows="5"></textarea>
+    </details>
+    <p id="erreur-note" class="erreur" role="alert" hidden></p>
+  </form>
+  <main id="page"></main>
+  <footer><button class="changer-jeton discret">Changer le jeton</button><button id="deconnecter" class="discret">Se déconnecter de cet appareil</button></footer>
+</div>
+
+<noscript>Carnet a besoin de JavaScript.</noscript>
+</body>
+</html>
